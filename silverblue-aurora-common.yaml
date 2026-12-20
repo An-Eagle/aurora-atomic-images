@@ -1,0 +1,13 @@
+packages :
+  - plymouth-theme-aurora
+  - gamemode
+  - aurora-gamemode
+  - aurora-mpv-defaults
+  - gnome-extensions-app
+exclude-packages :
+  - imsettings
+  - imsettings-libs
+  - imsettings-gsettings
+  - imsettings-plasma
+  - im-chooser
+  - im-chooser-common

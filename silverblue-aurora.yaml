@@ -1,0 +1,13 @@
+metadata:
+  summary: "Fedora Aurora Silverblue"
+
+variables:
+  distro: "fedora-aurora"
+  variant: "aurora-silverblue"
+
+include:
+  - fedora-atomic-desktops/silverblue-common.yaml
+  - fedora-atomic-desktops/fedora.yaml
+  - repos.yaml
+  - aurora.yaml
+  - silverblue-aurora-common.yaml

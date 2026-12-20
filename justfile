@@ -7,19 +7,19 @@ set allow-duplicate-recipes := true
 
 # Just doesn't have a native dict type, but quoted bash dictionary works fine
 pretty_names := '(
-    [silverblue-asahi-remix]="Silverblue Asahi Remix"
-    [kinoite-asahi-remix]="Kinoite Asahi Remix"
-    [base-atomic-asahi-remix]="Base Atomic Asahi Remix"
+    [silverblue-aurora]="Silverblue Aurora"
+    [kinoite-aurora]="Kinoite Aurora"
+    [base-atomic-aurora]="Base Atomic Aurora"
 )'
 
 # Define a 'release_ver' shortcut for use in recipes
 release_ver := '''
-"$(rpm-ostree compose tree --print-only "silverblue-asahi-remix.yaml" | jq -r '."mutate-os-release"')"
+"$(rpm-ostree compose tree --print-only "silverblue-aurora.yaml" | jq -r '."mutate-os-release"')"
 '''
 
 # Define a 'is_rawhide' shortcut for use in recipes
 is_rawhide := '''
-"$(rpm-ostree compose tree --print-only "silverblue-asahi-remix.yaml" | jq -r '.repos[]')" == "fedora-rawhide"
+"$(rpm-ostree compose tree --print-only "silverblue-aurora.yaml" | jq -r '.repos[]')" == "fedora-rawhide"
 '''
 
 # Override validation recipe
@@ -27,7 +27,7 @@ validate:
     ./fedora-atomic-desktops/ci/validate
 
 # Override the parent recipe to add our workarounds
-compose-image variant="silverblue-asahi-remix":
+compose-image variant="silverblue-aurora":
     #!/bin/bash
     set -euxo pipefail
 
@@ -51,9 +51,9 @@ compose-image variant="silverblue-asahi-remix":
     echo "Composing ${variant_pretty} ${version}.${buildid} ..."
 
     echo "Applying workarounds..."
-    # Fedora Asahi Remix has its own kernel
+    # Fedora Aurora has its own kernel
     sed -i 's/  - kernel/  # - kernel/g' fedora-atomic-desktops/common.yaml
-    # grubby is currently a dependency of update-m1n1
+    # grubby is currently a dependency of update-m1n1/update-aura
     sed -i 's/  - grubby/  # - grubby/g' fedora-atomic-desktops/common.yaml
 
     ARGS=(

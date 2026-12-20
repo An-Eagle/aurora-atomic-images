@@ -1,0 +1,12 @@
+metadata:
+  summary: "Fedora Aurora Base Atomic"
+
+variables:
+  distro: "fedora-aurora"
+  variant: "aurora-base-atomic"
+
+include:
+  - fedora-atomic-desktops/base-atomic.yaml
+  - fedora-atomic-desktops/fedora.yaml
+  - repos.yaml
+  - aurora.yaml

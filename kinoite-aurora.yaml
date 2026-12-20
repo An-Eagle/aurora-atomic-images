@@ -1,0 +1,13 @@
+metadata:
+  summary: "Fedora Aurora Kinoite"
+
+variables:
+  distro: "fedora-aurora"
+  variant: "aurora-kinoite"
+
+include:
+  - fedora-atomic-desktops/kinoite-common.yaml
+  - fedora-atomic-desktops/fedora.yaml
+  - repos.yaml
+  - aurora.yaml
+  - kinoite-aurora-common.yaml
