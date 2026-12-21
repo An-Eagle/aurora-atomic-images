@@ -9,4 +9,4 @@ include:
   - fedora-atomic-desktops/base-atomic.yaml
   - fedora-atomic-desktops/fedora.yaml
   - repos.yaml
-  - aurora-testing.yaml
+  - aurora.yaml
