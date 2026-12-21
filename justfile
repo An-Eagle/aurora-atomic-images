@@ -55,6 +55,8 @@ compose-image variant="silverblue-aurora":
     sed -i 's/  - kernel/  # - kernel/g' fedora-atomic-desktops/common.yaml
     # grubby is currently a dependency of update-m1n1/update-aura
     sed -i 's/  - grubby/  # - grubby/g' fedora-atomic-desktops/common.yaml
+    # remove useless firmware packages, matching upstream aurora
+    sed -i '/^ *- atheros-firmware$/d; /^ *- tiwilink-firmware$/d' fedora-atomic-desktops/common.yaml
 
     ARGS=(
         "--cachedir=cache"
