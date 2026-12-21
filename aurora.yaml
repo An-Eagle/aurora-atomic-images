@@ -97,4 +97,4 @@ postprocess:
     [[ "${found}" == 1 ]] || (echo "grubaa64.efi not found in /usr/lib/efi/grub2" && exit 1)
 
 repos:
-  - aurora
+  - aurora-testing
