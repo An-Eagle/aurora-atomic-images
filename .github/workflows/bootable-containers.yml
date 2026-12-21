@@ -1,7 +1,7 @@
 name: "Build Fedora Aurora Atomic Desktops Bootable Container images"
 
 env:
-  REGISTRY: "ghcr.io/An-Eagle"
+  REGISTRY: "ghcr.io/an-eagle"
 
 # Only used for scheduled or manually triggered builds for all branches
 on:
