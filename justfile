@@ -50,13 +50,10 @@ compose-image variant="silverblue-aurora":
     version={{release_ver}}
     echo "Composing ${variant_pretty} ${version}.${buildid} ..."
 
-    echo "Applying workarounds..."
-    # Fedora Aurora has its own kernel
-    sed -i 's/  - kernel/  # - kernel/g' fedora-atomic-desktops/common.yaml
-    # grubby is currently a dependency of update-m1n1/update-aura
-    sed -i 's/  - grubby/  # - grubby/g' fedora-atomic-desktops/common.yaml
-    # remove useless firmware packages, matching upstream aurora
-    firmware=(
+    marker="#WORKAROUND#"
+
+    disabled=(
+        # useless firmware, matching upstream aurora
         amd-ucode-firmware
         atheros-firmware
         brcmfmac-firmware
@@ -75,10 +72,20 @@ compose-image variant="silverblue-aurora":
         qcom-wwan-firmware
         realtek-firmware
         tiwilink-firmware
+        # replaced by the aurora packages (they obsolete/conflict)
+        mesa-libEGL
+        mesa-dri-drivers
+        mesa-vulkan-drivers
+        uboot-images-armv8
+        # aurora has its own kernel, grubby comes with update-aura
+        kernel
+        grubby
     )
-    pattern="$(IFS='|'; echo "${firmware[*]}")"
-    sed -i -E "/^ *- (${pattern}) *(#.*)?$/d" fedora-atomic-desktops/*.yaml
+    pattern="$(IFS='|'; echo "${disabled[*]}")"
 
+    echo "Applying workarounds..."
+    sed -i -E "s/^( *)- (${pattern}) *(#.*)?$/\1${marker} - \2/" \
+        fedora-atomic-desktops/*.yaml
 
     ARGS=(
         "--cachedir=cache"
@@ -98,7 +105,6 @@ compose-image variant="silverblue-aurora":
         "${variant}.ociarchive"
 
     echo "Removing workarounds..."
-    sed -i 's/  # - kernel/  - kernel/g' fedora-atomic-desktops/common.yaml
-    sed -i 's/  # - grubby/  - grubby/g' fedora-atomic-desktops/common.yaml
+    sed -i -E "s/^( *)${marker} - /\1- /" fedora-atomic-desktops/*.yaml
 
 import 'fedora-atomic-desktops/justfile'
