@@ -69,10 +69,14 @@ jobs:
           submodules: true
           ref: ${{ matrix.version == 'rawhide' && 'main' || format('f{0}', matrix.version) }}
 
-      #- name: "Get GPG keys for Asahi repos"
-      #  run: |
-      #    dnf copr enable -y @asahi/fedora-remix-branding
-      #    dnf install -y asahi-repos
+      - name: "Get GPG key for Aurora repo"
+        run: |
+          dnf install -y gnupg2
+          curl -fsSL -o /tmp/aurora.key https://raw.githubusercontent.com/aurora-silicon/fedora-aurora/main/packages/aurora-repos/RPM-GPG-KEY-aurora
+          fpr=$(gpg --show-keys --with-colons /tmp/aurora.key | awk -F: '$1=="fpr"{print $10}')
+          test "$fpr" = "D6C974933C41AACE00AE3C4591B639B8C6A77AC1"
+          install -Dm644 /tmp/aurora.key /etc/pki/rpm-gpg/RPM-GPG-KEY-aurora
+          rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-aurora
 
       - name: "Install latest rpm-ostree package from testing repos"
         run: |
