@@ -51,11 +51,6 @@ packages:
   - google-noto-sans-javanese-fonts
   - google-noto-sans-sundanese-fonts
 
-exclude-packages :
-  # added personally
-  - fedora-third-party
-
-
 postprocess:
   # On Apple Silicon, U-Boot boots the removable media path EFI/BOOT/BOOTAA64.EFI
   # (shim), which then looks for grubaa64.efi next to it. Fedora only ships
@@ -66,6 +61,9 @@ postprocess:
   # /EFI/fedora so it still reads the grub.cfg written by bootupd there.
   - |
     #!/usr/bin/bash
+
+postprocess:
+
     set -xeuo pipefail
 
     found=0
