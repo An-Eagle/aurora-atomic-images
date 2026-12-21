@@ -52,25 +52,6 @@ packages:
   - google-noto-sans-sundanese-fonts
 
 exclude-packages :
-  # Base
-  - amd-ucode-firmware
-  - atheros-firmware
-  - brcmfmac-firmware",
-  - cirrus-audio-firmware",
-  - intel-audio-firmware",
-  - intel-npu-firmware",
-  - iwlbluetooth-firmware",
-  - iwlegacy-firmware",
-  - iwlwifi-dvm-firmware",
-  - iwlwifi-mld-firmware",
-  - iwlwifi-mvm-firmware",
-  - libertas-firmware",
-  - mt7xxx-firmware",
-  - nxpwireless-firmware",
-  - qcom-firmware",
-  - qcom-wwan-firmware",
-  - realtek-firmware",
-  - tiwilink-firmware
   # added personally
   - fedora-third-party
 
