@@ -62,8 +62,6 @@ postprocess:
   - |
     #!/usr/bin/bash
 
-postprocess:
-
     set -xeuo pipefail
 
     found=0
