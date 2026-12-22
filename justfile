@@ -83,9 +83,10 @@ compose-image variant="silverblue-aurora":
     )
     pattern="$(IFS='|'; echo "${disabled[*]}")"
 
+    mapfile -t yamls < <(find fedora-atomic-desktops -name '*.yaml')
+
     echo "Applying workarounds..."
-    sed -i -E "s/^( *)- (${pattern}) *(#.*)?$/\1${marker} - \2/" \
-        fedora-atomic-desktops/*.yaml
+    sed -i -E "s/^( *)- (${pattern}) *(#.*)?$/\1${marker} - \2/" "${yamls[@]}"
 
     ARGS=(
         "--cachedir=cache"
@@ -105,6 +106,6 @@ compose-image variant="silverblue-aurora":
         "${variant}.ociarchive"
 
     echo "Removing workarounds..."
-    sed -i -E "s/^( *)${marker} - /\1- /" fedora-atomic-desktops/*.yaml
+    sed -i -E "s/^( *)${marker} - /\1- /" "${yamls[@]}"
 
 import 'fedora-atomic-desktops/justfile'
