@@ -1,103 +1,125 @@
-# SPDX-FileCopyrightText: Fedora Atomic Desktops maintainers
-# SPDX-License-Identifier: MIT
+name: "Build Fedora Aurora Atomic Desktops Bootable Container images"
 
-# Explicitely allow overriding variables and recipes from imported justfiles
-set allow-duplicate-variables := true
-set allow-duplicate-recipes := true
+env:
+  REGISTRY: "ghcr.io"
 
-# Just doesn't have a native dict type, but quoted bash dictionary works fine
-pretty_names := '(
-    [silverblue-aurora]="Silverblue Aurora"
-    [kinoite-aurora]="Kinoite Aurora"
-    [base-atomic-aurora]="Base Atomic Aurora"
-)'
+# Only used for scheduled or manually triggered builds for all branches
+on:
+  push:
+    paths-ignore: # don't rebuild if only documentation has changed
+      - "**.md"
+    branches:
+      - main
+  schedule:
+    # At 02:00 every day
+    - cron: '0 2 * * *'
+  workflow_dispatch:
 
-# Define a 'release_ver' shortcut for use in recipes
-release_ver := '''
-"$(rpm-ostree compose tree --print-only "silverblue-aurora.yaml" | jq -r '."mutate-os-release"')"
-'''
+permissions:
+  packages : write
+  contents : read
 
-# Define a 'is_rawhide' shortcut for use in recipes
-is_rawhide := '''
-"$(rpm-ostree compose tree --print-only "silverblue-aurora.yaml" | jq -r '.repos[]')" == "fedora-rawhide"
-'''
+# Prevent multiple workflow runs from racing to ensure that pushes are made
+# sequentialy for the main branch. Also cancel in progress workflow runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
-# Override validation recipe
-validate:
-    ./fedora-atomic-desktops/ci/validate
+jobs:
+  build-push-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Skip 'rawhide' as some Asahi specific package are not available
+        version: ['45', '44'] # These correlate to branch names
+        variant: ['silverblue', 'kinoite', 'base-atomic']
+    runs-on: "ubuntu-24.04-arm"
+    container:
+      image: "quay.io/fedora-ostree-desktops/buildroot:${{ matrix.version }}"
+      options: "--security-opt=label=disable --privileged --user 0:0 --device=/dev/kvm --device=/dev/fuse --volume /:/run/host:rw"
+    steps:
+      - name: "Reclaim disk space"
+        run: |
+          rm -rf "/run/host/usr/local/lib/android"
 
-# Override the parent recipe to add our workarounds
-compose-image variant="silverblue-aurora":
-    #!/bin/bash
-    set -euxo pipefail
+      - name: "Fixup containers/storage.conf"
+        run: |
+          sed -i 's/driver = "overlay"/driver = "vfs"/' /usr/share/containers/storage.conf
 
-    declare -A pretty_names={{pretty_names}}
-    variant={{variant}}
-    variant_pretty=${pretty_names[$variant]-}
-    if [[ -z $variant_pretty ]]; then
-        echo "Unknown variant"
-        exit 1
-    fi
+      - name: "Fixup GitHub homedir"
+        run: |
+          mkdir -p /github/home/.docker/
 
-    just validate > /dev/null || (echo "Failed manifest validation" && exit 1)
+      - name: "Login to Container Registry"
+        uses: redhat-actions/podman-login@v1
+        if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          auth_file_path: /tmp/auth.json
 
-    mkdir -p cache
+      - name: "Setup cosign"
+        uses: sigstore/cosign-installer@v3.6.0
+        if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
 
-    buildid="$(date '+%Y%m%d.0')"
-    timestamp="$(date --iso-8601=sec)"
-    echo "${buildid}" > .buildid
+      - name: "Checkout repo"
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          ref: ${{ matrix.version == 'rawhide' && 'main' || format('f{0}', matrix.version) }}
 
-    version={{release_ver}}
-    echo "Composing ${variant_pretty} ${version}.${buildid} ..."
+      - name: "Get GPG key for Aurora repo"
+        run: |
+          dnf install -y gnupg2
+          curl -fsSL -o /tmp/aurora.key https://raw.githubusercontent.com/aurora-silicon/fedora-aurora/main/packages/aurora-repos/RPM-GPG-KEY-aurora
+          fpr=$(gpg --show-keys --with-colons /tmp/aurora.key | awk -F: '$1=="fpr"{print $10}')
+          test "$fpr" = "D6C974933C41AACE00AE3C4591B639B8C6A77AC1"
+          install -Dm644 /tmp/aurora.key /etc/pki/rpm-gpg/RPM-GPG-KEY-aurora
+          rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-aurora
+          
+      - name: "Install latest rpm-ostree package from testing repos"
+        run: |
+          dnf upgrade -y --enablerepo=updates-testing --refresh rpm-ostree
 
-    echo "Applying workarounds..."
-    # Fedora Aurora has its own kernel
-    sed -i 's/  - kernel/  # - kernel/g' fedora-atomic-desktops/common.yaml
-    # grubby is currently a dependency of update-m1n1/update-aura
-    sed -i 's/  - grubby/  # - grubby/g' fedora-atomic-desktops/common.yaml
-    # remove useless firmware packages, matching upstream aurora
-    firmware=(
-        amd-ucode-firmware
-        atheros-firmware
-        brcmfmac-firmware
-        cirrus-audio-firmware
-        intel-audio-firmware
-        intel-npu-firmware
-        iwlbluetooth-firmware
-        iwlegacy-firmware
-        iwlwifi-dvm-firmware
-        iwlwifi-mld-firmware
-        iwlwifi-mvm-firmware
-        libertas-firmware
-        mt7xxx-firmware
-        nxpwireless-firmware
-        qcom-firmware
-        qcom-wwan-firmware
-        realtek-firmware
-        tiwilink-firmware
-    )
-    pattern="$(IFS='|'; echo "${firmware[*]}")"
-    sed -i -E "/^ *- (${pattern}) *(#.*)?$/d" fedora-atomic-desktops/*.yaml
-    
-    ARGS=(
-        "--cachedir=cache"
-        "--initialize"
-        "--label=quay.expires-after=4w"
-        "--max-layers=96"
-        "--force-nocache"
-    )
-    # To debug with gdb, use: gdb --args ...
-    CMD="rpm-ostree"
-    if [[ ${EUID} -ne 0 ]]; then
-        CMD="sudo rpm-ostree"
-    fi
+      - name: "Build Bootable Container image"
+        run: |
+          just compose-image ${VARIANT}-aurora
+        env:
+          VARIANT: ${{ matrix.variant }}
 
-    ${CMD} compose image "${ARGS[@]}" \
-        "${variant}.yaml" \
-        "${variant}.ociarchive"
+      - name: "Push container image to container registry"
+        id: push
+        run: |
+          buildid=""
+          if [[ -f ".buildid" ]]; then
+              buildid="$(< .buildid)"
+          else
+              buildid="$(date '+%Y%m%d.0')"
+              echo "${buildid}" > .buildid
+          fi
+          version="$(rpm-ostree compose tree --print-only --repo=repo silverblue-aurora.yaml | jq -r '."mutate-os-release"')"
+          skopeo copy \
+            --authfile /tmp/auth.json \
+            --retry-times 3 \
+            --dest-compress-format zstd \
+            oci-archive:${VARIANT}-aurora.ociarchive \
+            docker://${REGISTRY}/${VARIANT}:${version}.${buildid}
+          skopeo copy \
+            --authfile /tmp/auth.json \
+            --retry-times 3 \
+            --dest-compress-format zstd \
+            docker://${REGISTRY}/${VARIANT}:${version}.${buildid} \
+            docker://${REGISTRY}/${VARIANT}:${version}
+        env:
+          VARIANT: ${{ matrix.variant }}
 
-    echo "Removing workarounds..."
-    sed -i 's/  # - kernel/  - kernel/g' fedora-atomic-desktops/common.yaml
-    sed -i 's/  # - grubby/  - grubby/g' fedora-atomic-desktops/common.yaml
-
-import 'fedora-atomic-desktops/justfile'
+      - name: "Sign container image"
+        if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        run: |
+          version="$(rpm-ostree compose tree --print-only --repo=repo silverblue-asahi-remix.yaml | jq -r '."mutate-os-release"')"
+          cosign sign -y --key env://COSIGN_PRIVATE_KEY ${{ env.REGISTRY }}/${VARIANT}:${version}
+        env:
+          COSIGN_EXPERIMENTAL: false
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          VARIANT: ${{ matrix.variant }}

@@ -1,81 +1,125 @@
-# Aurora specific packages https://github.com/aurora-silicon/fedora-aurora
+name: "Build Fedora Aurora Atomic Desktops Bootable Container images"
 
-packages:
-  # base
-  - aurora-release
-  - aurora-repos
-  - aurora-logos
-  - aurora-platform
-  - aurora-remix-scripts
-  - aurora-firstboot
-  - aurora-secboot
-  - aurora-sep
-  - aurora-wifisync
-  - aurora-sep-luks
-  - libfprint
-  - mesa-aurora-dri-drivers
-  - mesa-aurora-vulkan-drivers
-  - mesa-aurora-va-drivers
-  - mesa-aurora-libOpenCL
-  - linux-firmware
-  - amd-gpu-firmware
-  - intel-gpu-firmware
-  - nvidia-gpu-firmware
-  - aurora-flatpak-gl
-  - aurora-firmware
-  - avd-fw
-  - libva-v4l2-request-avd
-  - libavcodec-freeworld
-  - upower
-  - alsa-ucm-conf-aurora
-  - aurora-audio
-  - speakerguardd-v2
-  - aurora-speaker-upgrade
-  - openssh-server
-  - aurora-fido
-  - aurora-sep-sk
-  - bolt
-  # boot
-  - kernel-aurora
-  - kernel-aurora-modules-extra
-  - aura
-  - uboot-aurora
-  - aurora-vendor-firmware
-  - update-aura
-  - aurora-userpages
-  # added personally
-  - openssl
-  - google-noto-sans-balinese-fonts
-  - google-noto-sans-cjk-fonts
-  - google-noto-sans-egyptian-hieroglyphs-fonts
-  - google-noto-sans-javanese-fonts
-  - google-noto-sans-sundanese-fonts
+env:
+  REGISTRY: "ghcr.io"
 
-exclude-packages :
-  # added personally
-  - fedora-third-party
+# Only used for scheduled or manually triggered builds for all branches
+on:
+  push:
+    paths-ignore: # don't rebuild if only documentation has changed
+      - "**.md"
+    branches:
+      - main
+  schedule:
+    # At 02:00 every day
+    - cron: '0 2 * * *'
+  workflow_dispatch:
 
+permissions:
+  packages : write
+  contents : read
 
-postprocess:
-  # On Apple Silicon, U-Boot boots the removable media path EFI/BOOT/BOOTAA64.EFI
-  # (shim), which then looks for grubaa64.efi next to it. Fedora only ships
-  # GRUB under EFI/fedora, so if the ESP is populated from the bootupd payload
-  # (bootc install, bootupctl adopt-and-update) shim falls back to fbaa64.efi
-  # and the system may not boot. Add GRUB to the EFI/BOOT payload as well,
-  # matching what the Asahi installer does. GRUB's embedded prefix is
-  # /EFI/fedora so it still reads the grub.cfg written by bootupd there.
-  - |
-    #!/usr/bin/bash
-    set -xeuo pipefail
+# Prevent multiple workflow runs from racing to ensure that pushes are made
+# sequentialy for the main branch. Also cancel in progress workflow runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
-    found=0
-    for efidir in /usr/lib/efi/grub2/*/EFI; do
-        [[ -f "${efidir}/fedora/grubaa64.efi" ]] || continue
-        install -dm0755 "${efidir}/BOOT"
-        cp -a "${efidir}/fedora/grubaa64.efi" "${efidir}/BOOT/grubaa64.efi"
-        found=1
-    done
-    [[ "${found}" == 1 ]] || (echo "grubaa64.efi not found in /usr/lib/efi/grub2" && exit 1)
+jobs:
+  build-push-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Skip 'rawhide' as some Asahi specific package are not available
+        version: ['45', '44'] # These correlate to branch names
+        variant: ['silverblue', 'kinoite', 'base-atomic']
+    runs-on: "ubuntu-24.04-arm"
+    container:
+      image: "quay.io/fedora-ostree-desktops/buildroot:${{ matrix.version }}"
+      options: "--security-opt=label=disable --privileged --user 0:0 --device=/dev/kvm --device=/dev/fuse --volume /:/run/host:rw"
+    steps:
+      - name: "Reclaim disk space"
+        run: |
+          rm -rf "/run/host/usr/local/lib/android"
 
-repos:
-  - aurora-testing
+      - name: "Fixup containers/storage.conf"
+        run: |
+          sed -i 's/driver = "overlay"/driver = "vfs"/' /usr/share/containers/storage.conf
+
+      - name: "Fixup GitHub homedir"
+        run: |
+          mkdir -p /github/home/.docker/
+
+      - name: "Login to Container Registry"
+        uses: redhat-actions/podman-login@v1
+        if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          auth_file_path: /tmp/auth.json
+
+      - name: "Setup cosign"
+        uses: sigstore/cosign-installer@v3.6.0
+        if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+
+      - name: "Checkout repo"
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          ref: ${{ matrix.version == 'rawhide' && 'main' || format('f{0}', matrix.version) }}
+
+      - name: "Get GPG key for Aurora repo"
+        run: |
+          dnf install -y gnupg2
+          curl -fsSL -o /tmp/aurora.key https://raw.githubusercontent.com/aurora-silicon/fedora-aurora/main/packages/aurora-repos/RPM-GPG-KEY-aurora
+          fpr=$(gpg --show-keys --with-colons /tmp/aurora.key | awk -F: '$1=="fpr"{print $10}')
+          test "$fpr" = "D6C974933C41AACE00AE3C4591B639B8C6A77AC1"
+          install -Dm644 /tmp/aurora.key /etc/pki/rpm-gpg/RPM-GPG-KEY-aurora
+          rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-aurora
+          
+      - name: "Install latest rpm-ostree package from testing repos"
+        run: |
+          dnf upgrade -y --enablerepo=updates-testing --refresh rpm-ostree
+
+      - name: "Build Bootable Container image"
+        run: |
+          just compose-image ${VARIANT}-aurora
+        env:
+          VARIANT: ${{ matrix.variant }}
+
+      - name: "Push container image to container registry"
+        id: push
+        run: |
+          buildid=""
+          if [[ -f ".buildid" ]]; then
+              buildid="$(< .buildid)"
+          else
+              buildid="$(date '+%Y%m%d.0')"
+              echo "${buildid}" > .buildid
+          fi
+          version="$(rpm-ostree compose tree --print-only --repo=repo silverblue-aurora.yaml | jq -r '."mutate-os-release"')"
+          skopeo copy \
+            --authfile /tmp/auth.json \
+            --retry-times 3 \
+            --dest-compress-format zstd \
+            oci-archive:${VARIANT}-aurora.ociarchive \
+            docker://${REGISTRY}/${VARIANT}:${version}.${buildid}
+          skopeo copy \
+            --authfile /tmp/auth.json \
+            --retry-times 3 \
+            --dest-compress-format zstd \
+            docker://${REGISTRY}/${VARIANT}:${version}.${buildid} \
+            docker://${REGISTRY}/${VARIANT}:${version}
+        env:
+          VARIANT: ${{ matrix.variant }}
+
+      - name: "Sign container image"
+        if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        run: |
+          version="$(rpm-ostree compose tree --print-only --repo=repo silverblue-asahi-remix.yaml | jq -r '."mutate-os-release"')"
+          cosign sign -y --key env://COSIGN_PRIVATE_KEY ${{ env.REGISTRY }}/${VARIANT}:${version}
+        env:
+          COSIGN_EXPERIMENTAL: false
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          VARIANT: ${{ matrix.variant }}
